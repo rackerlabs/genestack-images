@@ -26,6 +26,14 @@ RUN curl -fsSL -o /tmp/upper-constraints.txt https://opendev.org/openstack/requi
 COPY scripts/gnocchi-cve-patching.sh /opt/
 RUN bash /opt/gnocchi-cve-patching.sh
 
+# Apply the branch-specific resource restore patch into the venv that the
+# runtime stage copies from (/var/lib/openstack). The script only patches the
+# stable/4.7 and master source refs and is a no-op for every other ref.
+COPY patches/gnocchi/no-restore-without-inactivity-detection-master.patch /opt/
+COPY patches/gnocchi/no-restore-without-inactivity-detection-stable-4.7.patch /opt/
+COPY scripts/gnocchi-resource-restore-patch.sh /opt/
+RUN bash /opt/gnocchi-resource-restore-patch.sh
+
 # Strip Ceph runtime libraries Gnocchi never uses. Per upstream setup.cfg the
 # `[ceph]` extra has no Python deps and relies on python3-rados, which only
 # needs librados. RBD (block device), CephFS, RGW (object gateway), and the

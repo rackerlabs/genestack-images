@@ -14,7 +14,9 @@ on:
     paths:
       - .github/workflows/container-build-gnocchi.yaml
       - ContainerFiles/gnocchi
+      - patches/gnocchi/**
       - scripts/gnocchi-cve-patching.sh
+      - scripts/gnocchi-resource-restore-patch.sh
   schedule:
     - cron: '0 0 * * 0'  # Run Weekly at midnight UTC
   workflow_dispatch:

@@ -182,3 +182,47 @@ Before changing `OS_VERSION` or adding a new Trove branch to the image build:
 
 If the artifact stops applying, treat that as an upgrade reconciliation
 failure; do not relax the zero-fuzz requirement to make the image build pass.
+
+### Gnocchi resource restore requires inactivity detection
+
+| Field | Value |
+| --- | --- |
+| Status | Active |
+| Added | 2026-12-04 |
+| Image | `gnocchi` |
+| Upstream project | `gnocchixyz/gnocchi` |
+| Upstream change | [gnocchixyz/gnocchi#1532](https://github.com/gnocchixyz/gnocchi/pull/1532) at `e8b464b3f3a0999fd53fa4acb0eb0aec6e6ab9d8` (fixes [#1527](https://github.com/gnocchixyz/gnocchi/issues/1527)), unmerged when added |
+| Supported branches | `stable/4.7`, `master` (also built by the `stable/4.8` workflow leg) |
+| Validated revisions | `stable/4.7` at `ddea279a0e33aae58907453aff3d8210107378d6`, `master` at `cefcf7108d3677101bac077e6c6510fbbce2bd1e` |
+| Patched file | `gnocchi/storage/__init__.py` |
+| Build integration | `ContainerFiles/gnocchi` |
+| Apply script | `scripts/gnocchi-resource-restore-patch.sh` |
+| Patch artifacts | `patches/gnocchi/no-restore-without-inactivity-detection-master.patch`, `patches/gnocchi/no-restore-without-inactivity-detection-stable-4.7.patch` |
+
+#### Purpose
+
+Gnocchi 4.7 and later clear a resource's `ended_at` when metricd processes a
+measure stamped at or after it. Because Ceilometer polling and notifications
+are asynchronous, samples stamped shortly after a deletion restore resources
+that were explicitly ended. This patch carries the one-line runtime change
+from #1532, without its test changes: restore only when
+`[metricd] metric_inactive_after > 0`, the only case where Gnocchi ends
+resources itself.
+
+With the default of 0, measures are still stored but never restore an ended
+resource. This changes behavior for every deployment that uses this image
+with the default setting.
+
+The script selects an artifact from `GNOCCHI_VERSION`, the source ref the
+workflow builds, and skips every other ref, including `stable/4.6`, which has
+no restore logic. The two artifacts are identical today but are kept per
+branch, as this document requires.
+
+#### Upgrade reconciliation
+
+The apply script skips once the patched condition is already present. When
+#1532 lands on a supported branch, remove that branch's artifact and script
+case, and remove this entry once none remain. If #1532 is revised or upstream
+merges a different fix, regenerate the artifacts against the exact branch or
+remove them. An artifact that stops applying is a reconciliation failure; do
+not relax `--fuzz=0` to make the build pass.
