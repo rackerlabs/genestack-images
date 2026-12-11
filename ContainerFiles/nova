@@ -75,6 +75,21 @@ RUN cp -v /usr/share/novnc/vnc_lite.html /usr/share/novnc/vnc_auto.html
 COPY scripts/nova-cve-patching.sh /opt/
 RUN bash /opt/nova-cve-patching.sh
 
+# OpenDev change 1009778 fixes TAP multiqueue in os-vif stable/2026.1.
+# Drop this step once the 2026.1 constraints select the fixed release.
+RUN <<'EOF'
+set -eu
+[ "${OS_VERSION}" = stable/2026.1 ] || exit 0
+os_vif_version=$(/var/lib/openstack/bin/python -c 'from importlib.metadata import version; print(version("os-vif"))')
+[ "$os_vif_version" = 4.3.1 ] || exit 0
+os_vif_patch=$(mktemp)
+trap 'rm -f "$os_vif_patch"' EXIT
+curl --fail --silent --show-error --location --retry 3 --output "$os_vif_patch" \
+    https://opendev.org/openstack/os-vif/commit/43a51f030050e394b3a8d54b8e95116b2657698c.diff
+cd "$(/var/lib/openstack/bin/python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
+git apply --include=os_vif/internal/ip/linux/impl_pyroute2.py "$os_vif_patch"
+EOF
+
 COPY patches/nova/resize-local-disk-preflight-master.patch /opt/
 COPY patches/nova/resize-local-disk-preflight-stable-2026.1.patch /opt/
 COPY scripts/nova-resize-preflight-patch.sh /opt/
