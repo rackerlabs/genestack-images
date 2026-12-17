@@ -34,7 +34,7 @@ env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}/openstack-client
   CATEGORY_NAME: openstack-client
-  openstack_versions: >
+  OPENSTACK_VERSIONS: >-
     ["unmaintained/2025.1", "stable/2026.1"]
 
 jobs:
@@ -45,11 +45,14 @@ jobs:
     steps:
       - name: generate-matrix
         id: generate-matrix
+        env:
+          SELECTED_OPENSTACK_VERSION: ${{ inputs.openstack-version }}
         run: |
-          if [ "${{ github.event_name == 'workflow_dispatch' }}" = "true" ]; then
-            openstack_version="$(echo '${{ github.event.inputs.openstack-version }}' | jq -R '[select(length>0)]' | jq -c '.')"
+          openstack_version="$OPENSTACK_VERSIONS"
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            openstack_version="$(jq -cn --arg version "$SELECTED_OPENSTACK_VERSION" '[$version]')"
           fi
-          echo "openstack_version=${openstack_version:-${{ env.openstack_versions }}}" >> "$GITHUB_OUTPUT"
+          printf 'openstack_version=%s\n' "$openstack_version" >> "$GITHUB_OUTPUT"
   build-and-push-image:
     needs:
       - init
