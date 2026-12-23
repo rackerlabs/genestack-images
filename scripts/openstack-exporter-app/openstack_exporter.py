@@ -20,20 +20,42 @@ def load_services(config_path):
     try:
         with open(config_path, 'r') as f:
             services = yaml.safe_load(f)['services']
-        return [(s['name'], s['endpoint'], 'public') for s in services]
+        probes = []
+        for service in services:
+            name = service['name']
+            codes = service.get('expected_status_codes')
+            if 'expected_status_codes' in service and (
+                not isinstance(codes, list)
+                or not codes
+                or any(type(code) is not int or not 100 <= code <= 599 for code in codes)
+            ):
+                raise ValueError(f"{name}: expected_status_codes must be a nonempty list of integers from 100 to 599")
+            probes.append((name, service['endpoint'], codes))
+        return probes
     except Exception as e:
         logger.error(f"Failed to load config: {e}")
         return []
 
-def check_service_status(service_name, endpoint, sess):
+def check_service_status(service_name, endpoint, sess, expected_status_codes=None):
     try:
         start = time.time()
-        response = requests.get(endpoint, headers={"X-Auth-Token": sess.get_token()}, timeout=5)
+        response = requests.get(
+            endpoint,
+            headers={"X-Auth-Token": sess.get_token()},
+            timeout=5,
+            allow_redirects=expected_status_codes is None,
+        )
         latency = time.time() - start
-        status = 1 if 200 <= response.status_code < 300 else 0
+        code = response.status_code
+        if expected_status_codes is None:
+            available = 200 <= code < 300
+        else:
+            available = code in expected_status_codes
+        status = int(available)
         OPENSTACK_UP.labels(service=service_name, endpoint=endpoint).set(status)
         LATENCY.labels(service=service_name).observe(latency)
-        logger.info(f"{datetime.now()} INFO: {service_name} is up.")
+        logger.log(logging.INFO if available else logging.WARNING,
+                   "%s probe returned HTTP %d (up=%d)", service_name, code, status)
     except Exception as e:
         OPENSTACK_UP.labels(service=service_name, endpoint=endpoint).set(0)
         LATENCY.labels(service=service_name).observe(0)
@@ -61,8 +83,8 @@ def main():
         logger.error("No services loaded, exiting.")
         return
     while True:
-        for service_name, endpoint, _ in services:
-            check_service_status(service_name, endpoint, sess)
+        for service_name, endpoint, expected_status_codes in services:
+            check_service_status(service_name, endpoint, sess, expected_status_codes)
         time.sleep(15)  # Check every 15 seconds
 
 if __name__ == "__main__":
